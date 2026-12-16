@@ -137,6 +137,7 @@ export function adaptSystemToPC(system: ApiSystem, activeSession?: ApiSession | 
     capChoiceMade: capChoiceMade,
     inBreak: activeSession?.inBreak ?? system.currentSession?.inBreak ?? Boolean(activeSession?.breakStartedAt || system.currentSession?.breakStartedAt),
     breakStartedAt: activeSession?.breakStartedAt ?? system.currentSession?.breakStartedAt ?? null,
+    peripherals: system.peripherals ?? [],
   };
 }
 

@@ -54,3 +54,61 @@ export function getReconciliation(
 ): Promise<{ report: ApiReconciliationRow[]; dateFrom: string | null; dateTo: string | null }> {
   return apiGet(`/stores/${storeId}/payments/reconciliation${toQueryString(params)}`);
 }
+
+export interface RazorpayOrderResponse {
+  paymentId: string;
+  orderId: string;
+  amount: number;
+  amountPaise: number;
+  currency: string;
+  keyId: string;
+}
+
+export function createRazorpayOrder(
+  storeId: string,
+  body: {
+    amount: number;
+    billingId?: string;
+    userId?: string;
+    method?: "upi" | "card";
+    notes?: string;
+  }
+): Promise<RazorpayOrderResponse> {
+  return apiPost(`/stores/${storeId}/payments/razorpay/order`, body);
+}
+
+export function verifyRazorpayPayment(
+  storeId: string,
+  body: {
+    razorpayOrderId: string;
+    razorpayPaymentId: string;
+    razorpaySignature: string;
+  }
+): Promise<{ payment: ApiPayment }> {
+  return apiPost(`/stores/${storeId}/payments/razorpay/verify`, body);
+}
+
+export function createPlayerRazorpayOrder(
+  storeId: string,
+  body: {
+    amount: number;
+    billingId?: string;
+    method?: "upi" | "card";
+    purpose?: "wallet_topup" | "gamepass" | "billing" | "general";
+    packageId?: string;
+    notes?: string;
+  }
+): Promise<RazorpayOrderResponse> {
+  return apiPost(`/stores/${storeId}/payments/razorpay/player-order`, body);
+}
+
+export function verifyPlayerRazorpayPayment(
+  storeId: string,
+  body: {
+    razorpayOrderId: string;
+    razorpayPaymentId: string;
+    razorpaySignature: string;
+  }
+): Promise<{ payment: ApiPayment }> {
+  return apiPost(`/stores/${storeId}/payments/razorpay/player-verify`, body);
+}

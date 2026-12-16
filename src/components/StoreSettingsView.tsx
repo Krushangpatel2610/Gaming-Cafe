@@ -1,7 +1,12 @@
 import React, { useState, useEffect } from "react";
-import { Store, Clock, Shield, Check, Loader2, Info, Copy } from "lucide-react";
+import { Store, Clock, Shield, Check, Loader2, Info, Copy, CreditCard } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
-import { getSessionSettings, updateSessionSettings } from "../api/stores";
+import {
+  getSessionSettings,
+  updateSessionSettings,
+  getRazorpaySettings,
+  updateRazorpaySettings,
+} from "../api/stores";
 
 export default function StoreSettingsView() {
   const { admin, storeId } = useAuth();
@@ -16,6 +21,17 @@ export default function StoreSettingsView() {
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [idCopied, setIdCopied] = useState<boolean>(false);
+
+  // Razorpay credentials state
+  const [rzpKeyId, setRzpKeyId] = useState<string>("");
+  const [rzpKeySecret, setRzpKeySecret] = useState<string>("");
+  const [rzpWebhookSecret, setRzpWebhookSecret] = useState<string>("");
+  const [rzpConfigured, setRzpConfigured] = useState<boolean>(false);
+  const [rzpHasSecret, setRzpHasSecret] = useState<boolean>(false);
+  const [rzpHasWebhook, setRzpHasWebhook] = useState<boolean>(false);
+  const [rzpSaving, setRzpSaving] = useState<boolean>(false);
+  const [rzpSuccess, setRzpSuccess] = useState<string | null>(null);
+  const [rzpError, setRzpError] = useState<string | null>(null);
 
   const handleCopyStoreId = async () => {
     if (!storeId) return;
@@ -40,12 +56,21 @@ export default function StoreSettingsView() {
       setLoading(true);
       setErrorMsg(null);
       try {
-        const data = await getSessionSettings(storeId);
+        const [data, rzp] = await Promise.all([
+          getSessionSettings(storeId),
+          getRazorpaySettings(storeId).catch(() => null),
+        ]);
         if (mounted) {
           setGraceMinutes(data.graceMinutes ?? 5);
           setUpfrontMinutes(data.upfrontMinutes ?? 60);
           setExtensionBlockMinutes(data.extensionBlockMinutes ?? 30);
           setMaxChosenHours(data.maxChosenHours ?? 12);
+          if (rzp) {
+            setRzpKeyId(rzp.keyId ?? "");
+            setRzpConfigured(rzp.configured);
+            setRzpHasSecret(rzp.hasKeySecret);
+            setRzpHasWebhook(rzp.hasWebhookSecret);
+          }
         }
       } catch (err: any) {
         if (mounted) {
@@ -304,6 +329,145 @@ export default function StoreSettingsView() {
               </p>
             </div>
           </div>
+        </form>
+      )}
+
+      {/* Razorpay Credentials Card */}
+      {!loading && (
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!storeId || !canEdit) return;
+            if (!rzpKeyId.trim()) {
+              setRzpError("Razorpay Key ID is required.");
+              return;
+            }
+            if (!rzpHasSecret && !rzpKeySecret.trim()) {
+              setRzpError("Razorpay Key Secret is required for first-time setup.");
+              return;
+            }
+            setRzpSaving(true);
+            setRzpSuccess(null);
+            setRzpError(null);
+            try {
+              const saved = await updateRazorpaySettings(storeId, {
+                keyId: rzpKeyId.trim(),
+                ...(rzpKeySecret.trim() ? { keySecret: rzpKeySecret.trim() } : {}),
+                ...(rzpWebhookSecret.trim() ? { webhookSecret: rzpWebhookSecret.trim() } : {}),
+              });
+              setRzpConfigured(saved.configured);
+              setRzpHasSecret(saved.hasKeySecret);
+              setRzpHasWebhook(saved.hasWebhookSecret);
+              setRzpKeySecret("");
+              setRzpWebhookSecret("");
+              setRzpSuccess("Razorpay credentials saved for this store.");
+            } catch (err: any) {
+              setRzpError(err.message || "Failed to save Razorpay credentials.");
+            } finally {
+              setRzpSaving(false);
+            }
+          }}
+          className="bg-white rounded-xl border border-slate-200 shadow-xs p-6 space-y-5"
+        >
+          <div className="flex items-center justify-between pb-4 border-b border-slate-100">
+            <div className="flex items-center space-x-2">
+              <CreditCard className="w-4 h-4 text-sky-600" />
+              <h3 className="text-sm font-bold text-slate-900">
+                Razorpay Payment Gateway
+              </h3>
+            </div>
+            <span
+              className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase border ${
+                rzpConfigured
+                  ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                  : "bg-slate-100 text-slate-500 border-slate-200"
+              }`}
+            >
+              {rzpConfigured ? "Connected" : "Not Configured"}
+            </span>
+          </div>
+
+          {rzpSuccess && (
+            <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-700 rounded-lg text-xs flex items-center space-x-2">
+              <Check className="w-4 h-4 shrink-0" />
+              <span>{rzpSuccess}</span>
+            </div>
+          )}
+          {rzpError && (
+            <div className="p-3 bg-red-50 border border-red-200 text-red-700 rounded-lg text-xs">
+              {rzpError}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="space-y-1.5 sm:col-span-2">
+              <label className="text-xs font-bold text-slate-700">
+                Razorpay Key ID
+              </label>
+              <input
+                type="text"
+                value={rzpKeyId}
+                onChange={(e) => setRzpKeyId(e.target.value)}
+                disabled={!canEdit || rzpSaving}
+                placeholder="rzp_test_... or rzp_live_..."
+                className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs font-mono bg-slate-50 focus:outline-none focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-slate-700">
+                Razorpay Key Secret {rzpHasSecret && <span className="text-emerald-600 font-normal">(saved)</span>}
+              </label>
+              <input
+                type="password"
+                value={rzpKeySecret}
+                onChange={(e) => setRzpKeySecret(e.target.value)}
+                disabled={!canEdit || rzpSaving}
+                placeholder={rzpHasSecret ? "Leave blank to keep existing secret" : "Enter Key Secret"}
+                className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs font-mono bg-slate-50 focus:outline-none focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-slate-700">
+                Webhook Secret {rzpHasWebhook && <span className="text-emerald-600 font-normal">(saved)</span>}
+              </label>
+              <input
+                type="password"
+                value={rzpWebhookSecret}
+                onChange={(e) => setRzpWebhookSecret(e.target.value)}
+                disabled={!canEdit || rzpSaving}
+                placeholder={rzpHasWebhook ? "Leave blank to keep existing webhook secret" : "Optional webhook secret"}
+                className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs font-mono bg-slate-50 focus:outline-none focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500"
+              />
+            </div>
+          </div>
+
+          <p className="text-[11px] text-slate-500">
+            Webhook URL to configure in your Razorpay Dashboard: <code className="px-1.5 py-0.5 bg-slate-100 rounded text-slate-700">/webhooks/razorpay</code> (events: <code className="text-slate-700">payment.captured</code>, <code className="text-slate-700">payment.failed</code>).
+          </p>
+
+          {canEdit && (
+            <div>
+              <button
+                type="submit"
+                disabled={rzpSaving}
+                className="px-5 py-2.5 bg-sky-600 hover:bg-sky-500 text-white rounded-lg text-xs font-semibold shadow-sm flex items-center space-x-2 disabled:opacity-50 transition-all"
+              >
+                {rzpSaving ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Saving Razorpay Keys...</span>
+                  </>
+                ) : (
+                  <>
+                    <Check className="w-3.5 h-3.5" />
+                    <span>Save Razorpay Credentials</span>
+                  </>
+                )}
+              </button>
+            </div>
+          )}
         </form>
       )}
     </div>

@@ -1,5 +1,13 @@
 import { apiDelete, apiGet, apiPatch, apiPost } from "./client";
-import { ApiAvailableSystem, ApiSystem, ApiSystemPlatform, ApiSystemSpecs, ApiSystemStatus } from "./types";
+import {
+  ApiAvailableSystem,
+  ApiPeripheralDevice,
+  ApiPeripheralEvent,
+  ApiSystem,
+  ApiSystemPlatform,
+  ApiSystemSpecs,
+  ApiSystemStatus,
+} from "./types";
 
 export function listAvailableSystems(storeId: string): Promise<ApiAvailableSystem[]> {
   return apiGet<ApiAvailableSystem[]>(`/stores/${storeId}/systems/available`);
@@ -51,6 +59,13 @@ export function deactivateSystem(storeId: string, systemId: string): Promise<nul
 
 export function regenerateSystemKey(storeId: string, systemId: string): Promise<{ apiKey: string }> {
   return apiPost(`/stores/${storeId}/systems/${systemId}/regenerate-key`);
+}
+
+export function getSystemPeripherals(
+  storeId: string,
+  systemId: string
+): Promise<{ connected: ApiPeripheralDevice[]; recentEvents: ApiPeripheralEvent[] }> {
+  return apiGet(`/stores/${storeId}/systems/${systemId}/peripherals`);
 }
 
 export interface LockCommandResult {

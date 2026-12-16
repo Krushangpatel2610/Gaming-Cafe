@@ -11,6 +11,8 @@ import {
   Copy
 } from "lucide-react";
 import { getPaymentInfo, requestTopup, ApiPaymentInfo } from "../../api/credits";
+import { createPlayerRazorpayOrder, verifyPlayerRazorpayPayment } from "../../api/payments";
+import { openRazorpayCheckout } from "../../lib/razorpay";
 import { ApiError } from "../../api/client";
 
 interface WalletTopUpModalProps {
@@ -35,6 +37,7 @@ export default function WalletTopUpModal({
   const [customAmount, setCustomAmount] = useState<string>("");
   const [utrReference, setUtrReference] = useState<string>("");
   const [submitting, setSubmitting] = useState<boolean>(false);
+  const [razorpayLoading, setRazorpayLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState<boolean>(false);
 
@@ -51,6 +54,55 @@ export default function WalletTopUpModal({
 
   const presets = [100, 250, 500, 1000, 2000];
   const amountToLoad = customAmount ? parseFloat(customAmount) || 0 : selectedAmount;
+
+  const handleInstantRazorpay = async () => {
+    if (!amountToLoad || amountToLoad < 10) {
+      setError("Minimum top-up amount is ₹10.");
+      return;
+    }
+    setError(null);
+    setRazorpayLoading(true);
+    try {
+      const order = await createPlayerRazorpayOrder(storeId, {
+        amount: amountToLoad,
+        purpose: "wallet_topup",
+        notes: "Player wallet top-up",
+      });
+      const opened = await openRazorpayCheckout({
+        key: order.keyId,
+        amount: order.amountPaise,
+        currency: order.currency,
+        name: "Gaming Zone",
+        description: `Wallet Top-Up ₹${amountToLoad}`,
+        order_id: order.orderId,
+        handler: async (response) => {
+          try {
+            await verifyPlayerRazorpayPayment(storeId, {
+              razorpayOrderId: response.razorpay_order_id,
+              razorpayPaymentId: response.razorpay_payment_id,
+              razorpaySignature: response.razorpay_signature,
+            });
+            onTopUpSuccess();
+            handleClose();
+          } catch (err) {
+            setError(err instanceof ApiError ? err.message : "Payment verification failed.");
+          } finally {
+            setRazorpayLoading(false);
+          }
+        },
+        modal: {
+          ondismiss: () => setRazorpayLoading(false),
+        },
+      });
+      if (!opened) {
+        setRazorpayLoading(false);
+        setError("Failed to load Razorpay Checkout.");
+      }
+    } catch (err) {
+      setRazorpayLoading(false);
+      setError(err instanceof ApiError ? err.message : "Failed to start Razorpay checkout.");
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -249,29 +301,47 @@ export default function WalletTopUpModal({
             </div>
 
             {/* Actions */}
-            <div className="flex items-center gap-3 pt-1">
+            <div className="flex flex-col gap-2.5 pt-1">
               <button
                 type="button"
-                onClick={handleClose}
-                className="flex-1 py-2.5 rounded-xl border border-white/[0.1] text-slate-300 hover:text-white hover:bg-white/5 text-xs font-semibold font-mono transition-colors"
+                disabled={razorpayLoading || submitting || amountToLoad <= 0}
+                onClick={handleInstantRazorpay}
+                className="w-full py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold font-mono tracking-wider transition-all shadow-lg shadow-sky-600/20 flex items-center justify-center gap-2 disabled:opacity-50"
               >
-                Cancel
-              </button>
-
-              <button
-                type="submit"
-                disabled={submitting || amountToLoad <= 0}
-                className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 via-purple-600 to-indigo-600 hover:from-indigo-500 hover:to-purple-500 text-white text-xs font-bold font-mono tracking-wider transition-all shadow-lg shadow-indigo-600/30 flex items-center justify-center gap-2 disabled:opacity-50"
-              >
-                {submitting ? (
+                {razorpayLoading ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Submitting...</span>
+                    <span>Opening Razorpay...</span>
                   </>
                 ) : (
-                  <span>Submit ₹{amountToLoad.toFixed(0)} Request</span>
+                  <span>Instant Pay ₹{amountToLoad.toFixed(0)} via Razorpay</span>
                 )}
               </button>
+
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={handleClose}
+                  className="flex-1 py-2.5 rounded-xl border border-white/[0.1] text-slate-300 hover:text-white hover:bg-white/5 text-xs font-semibold font-mono transition-colors"
+                >
+                  Cancel
+                </button>
+
+                <button
+                  type="submit"
+                  disabled={submitting || razorpayLoading || amountToLoad <= 0}
+                  className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 via-purple-600 to-indigo-600 hover:from-indigo-500 hover:to-purple-500 text-white text-xs font-bold font-mono tracking-wider transition-all shadow-lg shadow-indigo-600/30 flex items-center justify-center gap-2 disabled:opacity-50"
+                >
+                  {submitting ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>Submitting...</span>
+                    </>
+                  ) : (
+                    <span>Submit ₹{amountToLoad.toFixed(0)} Request</span>
+                  )}
+                </button>
+              </div>
             </div>
           </form>
         )}

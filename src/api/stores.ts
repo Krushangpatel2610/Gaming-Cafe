@@ -1,4 +1,4 @@
-import { apiGet, apiGetPaginated, apiPatch, apiPost, apiPostFormData } from "./client";
+import { apiGet, apiGetPaginated, apiPatch, apiPost, apiPostFormData, apiPut } from "./client";
 import {
   ApiAdmin,
   ApiBookingConfig,
@@ -131,5 +131,23 @@ export function updateSessionSettings(
   }
 ): Promise<ApiSessionSettings> {
   return apiPatch(`/stores/${storeId}/session-settings`, body);
+}
+
+export interface ApiRazorpaySettings {
+  keyId: string | null;
+  hasKeySecret: boolean;
+  hasWebhookSecret: boolean;
+  configured: boolean;
+}
+
+export function getRazorpaySettings(storeId: string): Promise<ApiRazorpaySettings> {
+  return apiGet(`/stores/${storeId}/razorpay-settings`);
+}
+
+export function updateRazorpaySettings(
+  storeId: string,
+  body: { keyId: string; keySecret?: string; webhookSecret?: string }
+): Promise<ApiRazorpaySettings> {
+  return apiPut(`/stores/${storeId}/razorpay-settings`, body);
 }
 

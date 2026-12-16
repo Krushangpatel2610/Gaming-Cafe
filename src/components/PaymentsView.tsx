@@ -17,7 +17,15 @@ import {
 } from "../api/beverages";
 import { useAuth } from "../context/AuthContext";
 import { ApiError } from "../api/client";
-import { listPayments, recordPayment, refundPayment, RecordPaymentBody } from "../api/payments";
+import {
+  listPayments,
+  recordPayment,
+  refundPayment,
+  createRazorpayOrder,
+  verifyRazorpayPayment,
+  RecordPaymentBody,
+} from "../api/payments";
+import { openRazorpayCheckout } from "../lib/razorpay";
 import { getPaymentQr } from "../api/stores";
 import { listTopupRequests, confirmTopupRequest, rejectTopupRequest, allowTopupRequest, ApiTopupRequest } from "../api/credits";
 import { getPayLaterData, ApiPayLaterData } from "../api/customers";
@@ -74,6 +82,71 @@ export default function PaymentsView({ currency, customers, onNotify }: Payments
 
   const [beverageOrders, setBeverageOrders] = useState<ApiBeverageOrder[]>([]);
   const [processingBevOrderId, setProcessingBevOrderId] = useState<string | null>(null);
+  const [razorpayBusy, setRazorpayBusy] = useState<boolean>(false);
+
+  const handleRazorpayCheckout = async () => {
+    if (!storeId) return;
+    const numericAmount = parseFloat(amount);
+    if (!Number.isFinite(numericAmount) || numericAmount < 1) {
+      onNotify("Enter an amount of at least 1.00 for Razorpay.", "warning");
+      return;
+    }
+    setRazorpayBusy(true);
+    try {
+      const order = await createRazorpayOrder(storeId, {
+        amount: numericAmount,
+        userId: userId || undefined,
+        method: method === "card" ? "card" : "upi",
+        notes: notes || undefined,
+      });
+
+      const opened = await openRazorpayCheckout({
+        key: order.keyId,
+        amount: order.amountPaise,
+        currency: order.currency,
+        name: "Gaming Zone",
+        description: notes || "Station / Lounge Payment",
+        order_id: order.orderId,
+        handler: async (response) => {
+          try {
+            await verifyRazorpayPayment(storeId, {
+              razorpayOrderId: response.razorpay_order_id,
+              razorpayPaymentId: response.razorpay_payment_id,
+              razorpaySignature: response.razorpay_signature,
+            });
+            onNotify(`Razorpay payment of ${formatCurrency(numericAmount, currency)} verified.`, "success");
+            setShowRecordModal(false);
+            setAmount("");
+            setNotes("");
+            const refreshed = await listPayments(storeId, { page, limit });
+            setPayments(refreshed.data);
+            setTotal(refreshed.meta?.total ?? refreshed.data.length);
+          } catch (err) {
+            onNotify(
+              `Razorpay verification failed: ${err instanceof ApiError ? err.message : "unknown error"}`,
+              "danger"
+            );
+          } finally {
+            setRazorpayBusy(false);
+          }
+        },
+        modal: {
+          ondismiss: () => setRazorpayBusy(false),
+        },
+      });
+
+      if (!opened) {
+        setRazorpayBusy(false);
+        onNotify("Failed to load Razorpay Checkout script.", "danger");
+      }
+    } catch (err) {
+      setRazorpayBusy(false);
+      onNotify(
+        `Razorpay order failed: ${err instanceof ApiError ? err.message : "unknown error"}`,
+        "danger"
+      );
+    }
+  };
 
   // Date Filter State
   const [datePreset, setDatePreset] = useState<"all" | "today" | "week" | "month" | "custom">("all");
@@ -1314,8 +1387,17 @@ export default function PaymentsView({ currency, customers, onNotify }: Payments
                 <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider font-mono">Notes (optional)</label>
                 <input value={notes} onChange={(e) => setNotes(e.target.value)} className="w-full px-3 py-2 border border-slate-200 text-xs rounded-lg bg-slate-50 focus:outline-none" placeholder="e.g. Table 4, booking ref" />
               </div>
-              <div className="flex space-x-3 pt-3 border-t border-slate-100">
-                <button type="button" onClick={() => setShowRecordModal(false)} className="flex-1 py-2 border border-slate-200 text-slate-500 rounded-lg text-xs font-semibold hover:bg-slate-50">Cancel</button>
+              <div className="flex space-x-2 pt-3 border-t border-slate-100">
+                <button type="button" onClick={() => setShowRecordModal(false)} className="px-3 py-2 border border-slate-200 text-slate-500 rounded-lg text-xs font-semibold hover:bg-slate-50">Cancel</button>
+                <button
+                  type="button"
+                  disabled={razorpayBusy}
+                  onClick={handleRazorpayCheckout}
+                  className="flex-1 py-2 bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white rounded-lg text-xs font-semibold shadow-sm flex items-center justify-center gap-1.5"
+                >
+                  {razorpayBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+                  <span>Razorpay</span>
+                </button>
                 <button type="submit" className="flex-1 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-semibold shadow-lg shadow-indigo-500/10 flex items-center justify-center gap-1.5">
                   <Wallet className="w-4 h-4" /><span>Record</span>
                 </button>

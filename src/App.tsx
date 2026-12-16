@@ -22,6 +22,8 @@ import NotificationsView from "./components/NotificationsView";
 import TeamView from "./components/TeamView";
 import StoreSettingsView from "./components/StoreSettingsView";
 import { AuthProvider, useAuth } from "./context/AuthContext";
+import { useStoreLive, PeripheralChangedPayload, PeripheralsSyncedPayload } from "./hooks/useStoreLive";
+import { useDesktopNotify } from "./hooks/useDesktopNotify";
 import { ApiError } from "./api/client";
 import { listLiveSystems, updateSystem, lockSystem, unlockSystem, forceLogoutSystem, powerOffSystem, createSystem, deactivateSystem, regenerateSystemKey, CreateSystemBody, UpdateSystemBody } from "./api/systems";
 import { listActiveSessions, listSessions, startManualSession, endSession, extendSession, endBreak } from "./api/sessions";
@@ -113,6 +115,13 @@ function Dashboard() {
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [liveDataError, setLiveDataError] = useState<string | null>(null);
+  const [peripheralAlerts, setPeripheralAlerts] = useState<Array<{
+    id: string;
+    title: string;
+    body: string;
+    severity: "danger" | "warning" | "info";
+  }>>([]);
+  const desktopNotify = useDesktopNotify();
 
   // Helper: Log generator
   const addLog = (type: ActivityLog["type"], message: string, severity: ActivityLog["severity"] = "info") => {
@@ -126,6 +135,68 @@ function Dashboard() {
     };
     setLogs(prev => [newLog, ...prev]);
   };
+
+  const handlePeripheralChanged = useCallback((payload: PeripheralChangedPayload) => {
+    const { event, systemId, systemName, peripherals } = payload;
+
+    setPCs((prev) =>
+      prev.map((pc) => (pc.id === systemId ? { ...pc, peripherals } : pc))
+    );
+
+    const catLabel =
+      event.category === "usb_storage"
+        ? "USB Storage"
+        : event.category.charAt(0).toUpperCase() + event.category.slice(1);
+    const playerSuffix = event.userName ? ` (Player: ${event.userName})` : "";
+    const isRemoved = event.action === "removed";
+    const isUsbStorage = event.category === "usb_storage";
+
+    const title = isRemoved
+      ? `Device Removed — ${systemName}`
+      : isUsbStorage
+        ? `USB Storage Plugged In — ${systemName}`
+        : `Device Plugged In — ${systemName}`;
+    const body = `${catLabel} (${event.deviceName}) was ${isRemoved ? "unplugged from" : "plugged into"} ${systemName}${playerSuffix}.`;
+
+    const severity: ActivityLog["severity"] = isRemoved
+      ? "danger"
+      : isUsbStorage
+        ? "warning"
+        : "info";
+
+    addLog("PC", `${title}: ${body}`, severity);
+    desktopNotify(title, body);
+
+    if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted") {
+      try {
+        new Notification(title, { body });
+      } catch {
+        // ignore browser notification error
+      }
+    }
+
+    const alertId = event.id || `pa-${Date.now()}`;
+    setPeripheralAlerts((prev) => [
+      { id: alertId, title, body, severity: isRemoved ? "danger" : isUsbStorage ? "warning" : "info" },
+      ...prev.slice(0, 3),
+    ]);
+    setTimeout(() => {
+      setPeripheralAlerts((prev) => prev.filter((a) => a.id !== alertId));
+    }, 8000);
+  }, [desktopNotify]);
+
+  const handlePeripheralsSynced = useCallback((payload: PeripheralsSyncedPayload) => {
+    setPCs((prev) =>
+      prev.map((pc) => (pc.id === payload.systemId ? { ...pc, peripherals: payload.peripherals } : pc))
+    );
+  }, []);
+
+  useStoreLive({
+    storeId,
+    enabled: Boolean(storeId),
+    onPeripheralChanged: handlePeripheralChanged,
+    onPeripheralsSynced: handlePeripheralsSynced,
+  });
 
   // Rate lookup now goes through the real System Types list (each PC links
   // to one via systemTypeId) instead of a fixed 4-value settings object —
@@ -922,6 +993,34 @@ function Dashboard() {
 
         {/* Core application view routing */}
         <main className="flex-1 mt-16 p-3 sm:p-6 lg:p-8 overflow-y-auto">
+          {peripheralAlerts.length > 0 && (
+            <div className="fixed top-20 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none">
+              {peripheralAlerts.map((alert) => (
+                <div
+                  key={alert.id}
+                  className={`pointer-events-auto rounded-xl border p-3.5 shadow-lg backdrop-blur-sm flex items-start justify-between gap-3 ${
+                    alert.severity === "danger"
+                      ? "bg-red-50/95 border-red-200 text-red-900"
+                      : alert.severity === "warning"
+                        ? "bg-amber-50/95 border-amber-200 text-amber-900"
+                        : "bg-blue-50/95 border-blue-200 text-blue-900"
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold">{alert.title}</p>
+                    <p className="text-xs mt-0.5 opacity-90">{alert.body}</p>
+                  </div>
+                  <button
+                    onClick={() => setPeripheralAlerts((prev) => prev.filter((a) => a.id !== alert.id))}
+                    className="text-xs opacity-60 hover:opacity-100 px-1"
+                    aria-label="Dismiss"
+                  >
+                    ✕
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
           {liveDataError && (
             <div className="mb-6 bg-red-50 border border-red-100 text-red-700 text-xs rounded-lg p-3">
               Live PC/session data couldn't be loaded from the server: {liveDataError}

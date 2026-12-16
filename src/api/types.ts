@@ -65,6 +65,40 @@ export interface ApiSystemSessionInfo {
   breakStartedAt?: string | null;
 }
 
+export type ApiPeripheralCategory =
+  | "mouse"
+  | "keyboard"
+  | "headset"
+  | "controller"
+  | "usb_storage"
+  | "other";
+
+export interface ApiPeripheralDevice {
+  deviceId: string;
+  category: ApiPeripheralCategory;
+  name: string;
+  vendorId?: string;
+  productId?: string;
+  port?: string;
+  connectedAt: string;
+}
+
+export interface ApiPeripheralEvent {
+  id: string;
+  systemId: string;
+  action: "plugged_in" | "removed";
+  category: ApiPeripheralCategory;
+  deviceId: string;
+  deviceName: string;
+  vendorId?: string;
+  productId?: string;
+  port?: string;
+  sessionId: string | null;
+  userId: string | null;
+  userName: string | null;
+  timestamp: string;
+}
+
 export interface ApiSystem {
   id: string;
   storeId: string;
@@ -80,6 +114,7 @@ export interface ApiSystem {
   apiKey?: string | null;
   currentSessionId?: string;
   currentSession?: ApiSystemSessionInfo | null;
+  peripherals?: ApiPeripheralDevice[];
   createdAt?: string;
   updatedAt?: string;
 }

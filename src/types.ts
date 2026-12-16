@@ -1,3 +1,5 @@
+import type { ApiPeripheralDevice } from "./api/types";
+
 export enum PCStatus {
   AVAILABLE = "Available",
   IN_USE = "In-Use",
@@ -41,6 +43,7 @@ export interface PC {
   capChoiceMade?: boolean;
   inBreak?: boolean;
   breakStartedAt?: string | null;
+  peripherals?: ApiPeripheralDevice[];
 }
 
 export interface Session {

@@ -30,12 +30,17 @@ import {
   Loader2,
   AppWindow,
   Eye,
-  EyeOff
+  EyeOff,
+  Mouse,
+  Keyboard,
+  Headphones,
+  Usb,
+  HardDrive
 } from "lucide-react";
 import { PC, PCStatus, PCGroup } from "../types";
-import { ApiCustomer, ApiSystemType, ApiSystemPlatform } from "../api/types";
+import { ApiCustomer, ApiSystemType, ApiSystemPlatform, ApiPeripheralDevice, ApiPeripheralEvent } from "../api/types";
 import { useAuth } from "../context/AuthContext";
-import { CreateSystemBody, UpdateSystemBody } from "../api/systems";
+import { CreateSystemBody, UpdateSystemBody, getSystemPeripherals } from "../api/systems";
 import { listStationGames, installGame, uninstallGame, StationGame } from "../api/games";
 import { listStationApps, installApp, uninstallApp, StationApp } from "../api/apps";
 
@@ -122,6 +127,29 @@ export default function LivePCsView({ currency, pcs,
 
   // Modal State for starting a session
   const [startSessionPCId, setStartSessionPCId] = useState<string | null>(null);
+
+  // Peripherals & USB Events Modal State
+  const [peripheralModalPC, setPeripheralModalPC] = useState<PC | null>(null);
+  const [peripheralModalLoading, setPeripheralModalLoading] = useState<boolean>(false);
+  const [peripheralConnected, setPeripheralConnected] = useState<ApiPeripheralDevice[]>([]);
+  const [peripheralEvents, setPeripheralEvents] = useState<ApiPeripheralEvent[]>([]);
+
+  const openPeripheralsModal = async (pc: PC) => {
+    setPeripheralModalPC(pc);
+    setPeripheralConnected(pc.peripherals ?? []);
+    setPeripheralEvents([]);
+    if (!storeId) return;
+    setPeripheralModalLoading(true);
+    try {
+      const res = await getSystemPeripherals(storeId, pc.id);
+      setPeripheralConnected(res.connected);
+      setPeripheralEvents(res.recentEvents);
+    } catch {
+      // Keep live card state if fetch fails
+    } finally {
+      setPeripheralModalLoading(false);
+    }
+  };
   const [isGuest, setIsGuest] = useState<boolean>(true);
   const [selectedCustomerId, setSelectedCustomerId] = useState<string>("");
   const [customGuestName, setCustomGuestName] = useState<string>("Gamer Guest");
@@ -695,6 +723,64 @@ export default function LivePCsView({ currency, pcs,
                     )}
                   </div>
                 )}
+
+                {/* Live USB / Peripheral status pills */}
+                {(() => {
+                  const list = pc.peripherals ?? [];
+                  const hasMouse = list.some((d) => d.category === "mouse");
+                  const hasKb = list.some((d) => d.category === "keyboard");
+                  const hasHeadset = list.some((d) => d.category === "headset");
+                  const usbStorageCount = list.filter((d) => d.category === "usb_storage").length;
+                  const hasAnyReported = list.length > 0 || pc.status !== PCStatus.OFFLINE;
+
+                  if (!hasAnyReported) return null;
+
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => openPeripheralsModal(pc)}
+                      className="w-full flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100 text-[10px] font-medium text-left hover:opacity-85 transition-opacity"
+                      title="Click to inspect connected USB devices and plug/unplug history"
+                    >
+                      <span
+                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border ${
+                          hasMouse
+                            ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                            : "bg-red-50 text-red-600 border-red-200"
+                        }`}
+                      >
+                        <Mouse className="w-3 h-3" />
+                        <span>Mouse</span>
+                      </span>
+                      <span
+                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border ${
+                          hasKb
+                            ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                            : "bg-red-50 text-red-600 border-red-200"
+                        }`}
+                      >
+                        <Keyboard className="w-3 h-3" />
+                        <span>KB</span>
+                      </span>
+                      <span
+                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border ${
+                          hasHeadset
+                            ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                            : "bg-red-50 text-red-600 border-red-200"
+                        }`}
+                      >
+                        <Headphones className="w-3 h-3" />
+                        <span>Audio</span>
+                      </span>
+                      {usbStorageCount > 0 && (
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border bg-amber-50 text-amber-800 border-amber-300 font-bold">
+                          <HardDrive className="w-3 h-3" />
+                          <span>USB Drive ({usbStorageCount})</span>
+                        </span>
+                      )}
+                    </button>
+                  );
+                })()}
 
                 {/* Extended Specs fold-out */}
                 {isDetailActive && (
@@ -1901,6 +1987,129 @@ export default function LivePCsView({ currency, pcs,
                 <Power className="w-3.5 h-3.5" />
                 <span>Turn Station Off</span>
               </button>
+            </div>
+          </motion.div>
+        </div>
+      )}
+
+      {/* USB & Peripherals Modal */}
+      {peripheralModalPC && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <motion.div
+            initial={{ opacity: 0, scale: 0.96 }}
+            animate={{ opacity: 1, scale: 1 }}
+            className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full overflow-hidden"
+          >
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
+              <div className="flex items-center space-x-2.5">
+                <div className="p-2 bg-indigo-50 text-indigo-600 rounded-lg">
+                  <Usb className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    USB &amp; Peripherals — {peripheralModalPC.name}
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    Live connected devices and plug/unplug audit log
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPeripheralModalPC(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-200/60"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-5 max-h-[70vh] overflow-y-auto">
+              <div>
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
+                  Currently Connected ({peripheralConnected.length})
+                </h4>
+                {peripheralConnected.length === 0 ? (
+                  <p className="text-xs text-slate-400 italic py-2">
+                    No peripherals reported for this station yet.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {peripheralConnected.map((dev) => (
+                      <div
+                        key={dev.deviceId}
+                        className={`flex items-center justify-between p-2.5 rounded-lg border text-xs ${
+                          dev.category === "usb_storage"
+                            ? "bg-amber-50 border-amber-200 text-amber-900"
+                            : "bg-slate-50 border-slate-200 text-slate-800"
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <p className="font-semibold truncate">{dev.name}</p>
+                          <p className="text-[10px] opacity-70 font-mono truncate">
+                            {dev.category.toUpperCase()}
+                            {dev.vendorId && dev.productId ? ` · VID:${dev.vendorId} PID:${dev.productId}` : ""}
+                            {dev.port ? ` · ${dev.port}` : ""}
+                          </p>
+                        </div>
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-100 text-emerald-700 shrink-0">
+                          Connected
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-2">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                    Recent Plug / Unplug Events
+                  </h4>
+                  {peripheralModalLoading && (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-400" />
+                  )}
+                </div>
+                {peripheralEvents.length === 0 ? (
+                  <p className="text-xs text-slate-400 italic py-2">
+                    No plug or unplug events recorded yet.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {peripheralEvents.map((ev) => (
+                      <div
+                        key={ev.id}
+                        className="flex items-start justify-between gap-3 p-2.5 rounded-lg border border-slate-100 bg-white text-xs"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${
+                                ev.action === "removed"
+                                  ? "bg-red-100 text-red-700"
+                                  : ev.category === "usb_storage"
+                                    ? "bg-amber-100 text-amber-800"
+                                    : "bg-blue-100 text-blue-700"
+                              }`}
+                            >
+                              {ev.action === "removed" ? "Removed" : "Plugged In"}
+                            </span>
+                            <span className="font-semibold text-slate-800 truncate">
+                              {ev.deviceName}
+                            </span>
+                          </div>
+                          <p className="text-[10px] text-slate-500 mt-1">
+                            {ev.category}
+                            {ev.userName ? ` · Player: ${ev.userName}` : " · Idle station"}
+                          </p>
+                        </div>
+                        <span className="text-[10px] text-slate-400 font-mono shrink-0">
+                          {new Date(ev.timestamp).toLocaleTimeString()}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           </motion.div>
         </div>
