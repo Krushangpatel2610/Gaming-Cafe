@@ -70,6 +70,7 @@ export interface ApiTopupRequest {
 export interface ApiPaymentInfo {
   upiQrImage: string | null;
   upiId: string | null;
+  razorpayEnabled?: boolean;
 }
 
 export function getPaymentInfo(storeId: string): Promise<ApiPaymentInfo> {

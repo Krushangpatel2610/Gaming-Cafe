@@ -54,6 +54,7 @@ export default function WalletTopUpModal({
 
   const presets = [100, 250, 500, 1000, 2000];
   const amountToLoad = customAmount ? parseFloat(customAmount) || 0 : selectedAmount;
+  const useRazorpay = Boolean(paymentInfo?.razorpayEnabled);
 
   const handleInstantRazorpay = async () => {
     if (!amountToLoad || amountToLoad < 10) {
@@ -199,7 +200,8 @@ export default function WalletTopUpModal({
               </div>
             )}
 
-            {/* Payment info — where to actually pay */}
+            {/* Payment info — hide manual QR code when Razorpay is configured */}
+            {!useRazorpay && (
             <div className="p-3.5 rounded-xl bg-slate-900 border border-white/[0.08] space-y-3">
               <label className="block text-[11px] font-bold uppercase font-mono tracking-wider text-slate-300">
                 1. Pay via UPI
@@ -244,11 +246,12 @@ export default function WalletTopUpModal({
                 </p>
               )}
             </div>
+            )}
 
             {/* Amount */}
             <div>
               <label className="block text-[11px] font-bold uppercase font-mono tracking-wider text-slate-300 mb-2">
-                2. Amount you paid
+                {useRazorpay ? "1. Select amount to add" : "2. Amount you paid"}
               </label>
               <div className="grid grid-cols-3 gap-2 mb-2">
                 {presets.map((amt) => (
@@ -280,56 +283,60 @@ export default function WalletTopUpModal({
               />
             </div>
 
-            {/* UTR reference */}
-            <div>
-              <label className="block text-[11px] font-bold uppercase font-mono tracking-wider text-slate-300 mb-1.5 flex items-center justify-between">
-                <span>3. UPI Reference / UTR</span>
-                <span className="text-[10px] text-slate-500 font-normal">Optional, helps staff verify faster</span>
-              </label>
-              <input
-                type="text"
-                value={utrReference}
-                onChange={(e) => setUtrReference(e.target.value)}
-                placeholder="e.g. 12-digit UTR from your UPI app"
-                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-white/[0.1] text-white text-xs font-mono placeholder:text-slate-500 focus:outline-none focus:border-indigo-500"
-              />
-            </div>
+            {/* UTR reference & manual notice — only when Razorpay is not configured */}
+            {!useRazorpay && (
+              <>
+                <div>
+                  <label className="block text-[11px] font-bold uppercase font-mono tracking-wider text-slate-300 mb-1.5 flex items-center justify-between">
+                    <span>3. UPI Reference / UTR</span>
+                    <span className="text-[10px] text-slate-500 font-normal">Optional, helps staff verify faster</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={utrReference}
+                    onChange={(e) => setUtrReference(e.target.value)}
+                    placeholder="e.g. 12-digit UTR from your UPI app"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-white/[0.1] text-white text-xs font-mono placeholder:text-slate-500 focus:outline-none focus:border-indigo-500"
+                  />
+                </div>
 
-            <div className="p-3 rounded-xl bg-amber-950/20 border border-amber-500/20 flex items-start gap-2 text-[11px] text-amber-300">
-              <CheckCircle2 className="w-4 h-4 shrink-0 text-amber-400 mt-0.5" />
-              <span>Pay first, then submit. Staff confirms your payment before credits are added — this isn't instant.</span>
-            </div>
+                <div className="p-3 rounded-xl bg-amber-950/20 border border-amber-500/20 flex items-start gap-2 text-[11px] text-amber-300">
+                  <CheckCircle2 className="w-4 h-4 shrink-0 text-amber-400 mt-0.5" />
+                  <span>Pay first, then submit. Staff confirms your payment before credits are added — this isn't instant.</span>
+                </div>
+              </>
+            )}
 
             {/* Actions */}
-            <div className="flex flex-col gap-2.5 pt-1">
+            <div className="flex items-center gap-3 pt-1">
               <button
                 type="button"
-                disabled={razorpayLoading || submitting || amountToLoad <= 0}
-                onClick={handleInstantRazorpay}
-                className="w-full py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold font-mono tracking-wider transition-all shadow-lg shadow-sky-600/20 flex items-center justify-center gap-2 disabled:opacity-50"
+                onClick={handleClose}
+                className="flex-1 py-2.5 rounded-xl border border-white/[0.1] text-slate-300 hover:text-white hover:bg-white/5 text-xs font-semibold font-mono transition-colors"
               >
-                {razorpayLoading ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Opening Razorpay...</span>
-                  </>
-                ) : (
-                  <span>Instant Pay ₹{amountToLoad.toFixed(0)} via Razorpay</span>
-                )}
+                Cancel
               </button>
 
-              <div className="flex items-center gap-3">
+              {useRazorpay ? (
                 <button
                   type="button"
-                  onClick={handleClose}
-                  className="flex-1 py-2.5 rounded-xl border border-white/[0.1] text-slate-300 hover:text-white hover:bg-white/5 text-xs font-semibold font-mono transition-colors"
+                  disabled={razorpayLoading || amountToLoad <= 0}
+                  onClick={handleInstantRazorpay}
+                  className="flex-1 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold font-mono tracking-wider transition-all shadow-lg shadow-sky-600/25 flex items-center justify-center gap-2 disabled:opacity-50"
                 >
-                  Cancel
+                  {razorpayLoading ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>Opening Razorpay...</span>
+                    </>
+                  ) : (
+                    <span>Pay ₹{amountToLoad.toFixed(0)} via Razorpay</span>
+                  )}
                 </button>
-
+              ) : (
                 <button
                   type="submit"
-                  disabled={submitting || razorpayLoading || amountToLoad <= 0}
+                  disabled={submitting || amountToLoad <= 0}
                   className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 via-purple-600 to-indigo-600 hover:from-indigo-500 hover:to-purple-500 text-white text-xs font-bold font-mono tracking-wider transition-all shadow-lg shadow-indigo-600/30 flex items-center justify-center gap-2 disabled:opacity-50"
                 >
                   {submitting ? (
@@ -341,7 +348,7 @@ export default function WalletTopUpModal({
                     <span>Submit ₹{amountToLoad.toFixed(0)} Request</span>
                   )}
                 </button>
-              </div>
+              )}
             </div>
           </form>
         )}
